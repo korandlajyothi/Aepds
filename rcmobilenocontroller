@@ -1,0 +1,91 @@
+package com.nic.RCMobileNoRemove.Repo;
+
+import com.nic.FpsDetailsUpdate.Repository.FPSdetailsUtils;
+import com.nic.FpsDetailsUpdate.Service.LogTraceService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
+
+import javax.servlet.http.HttpServletRequest;
+import java.sql.SQLException;
+import java.util.List;
+import java.util.Map;
+@Repository
+public class RCMobileNORemoveRepo {
+
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private LogTraceService logTraceService;
+
+    @Autowired
+    private FPSdetailsUtils appUtils;
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> searchRCDetails(String rc_no) {
+        try {
+            int c_m = appUtils.currentMonth();
+            int c_y = appUtils.currentYear();
+
+            String sql ="select distinct dist_name_en,afso_name_en,k.rc_id,k.fps_id,no_of_members,scheme_name_en,"
+                    +" mob_no,case when length(mob_no)=10 then 1 else 0 end  as mob_status from epos.keyregister_"+ c_m +"_"+ c_y +" k ,"
+                    + " epos.member_detail_" + c_m + "_" + c_y + " m, common.scheme_master s,"
+                    +" common.view_fps v where k.rc_id = m.rc_id and k.rc_id = ? and k.scheme_id = s.scheme_id"
+                    +" and k.fps_id =v.fps_id"
+                    +" union "
+                    +" select distinct dist_name_en,afso_name_en,k.rc_id,k.fps_id,no_of_members,scheme_name_en,"
+                    +" mob_no,case when length(mob_no)=10 then 1 else 0 end  as mob_status from epos.keyregister_"+ c_m +"_"+ c_y +" k ,"
+                    + " epos.member_detail_" + c_m + "_" + c_y + " m, common.scheme_master s,"
+                    +" common.view_fps v where k.rc_id = m.rc_id and mob_no = ? and k.scheme_id = s.scheme_id"
+                    +" and k.fps_id =v.fps_id";
+            return jdbcTemplate.queryForList(sql, rc_no, rc_no);
+        } catch (SQLException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+
+
+    @Transactional
+    public String removeMobileNumber(String rc_id, String mob_no, String userId, String ip, HttpServletRequest request) {   try {
+        int c_m = appUtils.currentMonth();
+        int c_y = appUtils.currentYear();
+
+
+
+        int trno = logTraceService.logTrace(userId, "epos.member_details_" + c_m + "_" + c_y, "Update", ip, request);
+        String sqlI = "INSERT INTO epos.member_detail_log " +
+                "SELECT member_id, gender_id, relationship_id, rc_id, ben_uid, member_name_ll, member_dob, " +
+                "member_name_en, member_age, active, fp_matching_weiver, mob_no, rep_uid, remarks, " +
+                "ekyc_member_name, ?, uid_ek, ? as user_id, now() as log_time, null, null " +
+                "FROM epos.member_detail_" + c_m + "_" + c_y + " WHERE rc_id = ? AND mob_no = ?";
+
+        int upI = jdbcTemplate.update(sqlI, trno, userId, rc_id, mob_no);
+
+        if (upI > 0) {
+            String sqlU = "UPDATE epos.member_detail_" + c_m + "_" + c_y
+                    + " SET mob_no = null, trno = ? WHERE rc_id = ? AND mob_no = ?";
+            int up = jdbcTemplate.update(sqlU, trno, rc_id, mob_no);
+            if (up > 0) {
+                return "Mobile No Removed from " + rc_id;
+            }
+            else {
+                return  "Mobile No not Removed from " + rc_id;
+            }
+           // return up > 0 ? "Mobile No Removed from " + rc_id : "Mobile No not Removed from " + rc_id;
+        } else {
+            return "Mobile No not Removed from " + rc_id;
+        }
+    } catch (Exception e) {
+        e.printStackTrace();
+        return "Internal Exception";
+    }
+    }
+
+
+}
+
+
+
